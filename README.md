@@ -255,6 +255,20 @@ See the [changelog](https://github.com/SahasPunchihewa/fastapi-keycloak-auth/blo
 
 ---
 
+## **Releasing**
+
+Releases are published to PyPI by `.github/workflows/publish.yml` through
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere:
+
+1. Set `__version__` in `keycloak_auth/__init__.py` and add the release notes to `CHANGELOG.md`; merge to `main`.
+2. Create a GitHub Release from `main` with the tag `v<version>` (for example `v2.0.0`).
+3. The workflow checks that the tag matches `__version__`, runs the tests, builds the sdist and wheel, checks them
+   with `twine check --strict` and uploads them to PyPI from the `pypi` environment.
+
+One-time setup: on PyPI, add a GitHub trusted publisher to the project (owner `SahasPunchihewa`, repository
+`fastapi-keycloak-auth`, workflow `publish.yml`, environment `pypi`), and create the `pypi` environment in the
+GitHub repository settings (optionally with yourself as a required reviewer and only `v*` tags allowed to deploy).
+
 ## **License**
 
 This project is licensed under the MIT License - see the [LICENSE](https://github.com/SahasPunchihewa/fastapi-keycloak-auth/blob/main/LICENSE) file for details.
