@@ -1,3 +1,62 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fastapi-keycloak-auth"
+dynamic = ["version"]
+description = "Keycloak authentication and role-based access control (RBAC) for FastAPI with minimal configuration"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Sahas Punchihewa", email = "sahasmcg2995@gmail.com" }]
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "python-keycloak>=5.1.1",
+    "jwcrypto>=1.5.6",
+]
+keywords = ["fastapi", "keycloak", "jwt", "oauth2", "oidc", "rbac", "authentication", "authorization"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/SahasPunchihewa/fastapi-keycloak-auth"
+Source = "https://github.com/SahasPunchihewa/fastapi-keycloak-auth"
+Issues = "https://github.com/SahasPunchihewa/fastapi-keycloak-auth/issues"
+Changelog = "https://github.com/SahasPunchihewa/fastapi-keycloak-auth/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "keycloak_auth/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["keycloak_auth"]
+
+[tool.hatch.build.targets.sdist]
+include = ["keycloak_auth", "tests", "README.md", "CHANGELOG.md", "LICENSE", "requirements-dev.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.mypy]
+strict = true
+packages = ["keycloak_auth"]
+
+[[tool.mypy.overrides]]
+module = ["jwcrypto.*"]
+ignore_missing_imports = true
