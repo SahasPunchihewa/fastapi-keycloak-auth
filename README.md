@@ -1,33 +1,39 @@
-# **FastAPI Keycloak Auth** ![Version](https://img.shields.io/badge/version-1.0.0-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+# **FastAPI Keycloak Auth** [![PyPI](https://img.shields.io/pypi/v/fastapi-keycloak-auth)](https://pypi.org/project/fastapi-keycloak-auth/) ![Python](https://img.shields.io/pypi/pyversions/fastapi-keycloak-auth) ![License](https://img.shields.io/badge/license-MIT-green)
 <br>
 <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white"  alt="Fast API"/>
 <img src="https://img.shields.io/badge/Keycloak-103060?style=for-the-badge&logo=keycloak&logoColor=white"  alt="Keycloak"/>
 
-
-A lightweight library to secure FastAPI APIs using Keycloak, enabling **Role-Based Access Control (RBAC)** with minimal configuration.
+A lightweight library to secure FastAPI APIs with Keycloak access tokens and **role-based access control (RBAC)**,
+with minimal configuration.
 
 ---
 
 ## **Features**
 
-- Simple integration with Keycloak for FastAPI applications.
-- Built-in support for Role-Based Access Control (RBAC) using Keycloak roles.
-- Works seamlessly with both realm roles and client roles.
-- Automatically decodes and validates JWT tokens.
+- Verifies Keycloak access tokens locally: signature (realm JWKS), expiry, not-before, issuer, optional audience and
+  token type.
+- Realm roles, client roles, or both; require any or all of a list of roles.
+- Idiomatic FastAPI dependencies (`Depends(auth.require_roles([...]))`) and the 1.x `@auth.RolesAllowed([...])`
+  decorator, for `async def` and plain `def` routes.
+- Correct responses: 401 with `WWW-Authenticate: Bearer`, 403 for missing roles, 503 when Keycloak is unreachable,
+  never a 500 for an auth problem, and generic (configurable) error bodies.
+- Signing keys cached with a TTL, fetched off the event loop, refreshed once on key rotation.
+- Per-request state in context variables: safe under concurrency.
+- Fully typed (`py.typed`).
 
 ---
 
-## **Minimum Requirements**
+## **Requirements**
 
-- **Python**: 3.12 or higher
-- **FastAPI**: 0.115.6 or higher
-- **Keycloak**: 5.1.1 or higher
+- **Python**: 3.11 or higher
+- **FastAPI**: 0.115.0 or higher
+- **python-keycloak**: 5.1.1 or higher
+- **jwcrypto**: 1.5.6 or higher
+- A Keycloak server that signs access tokens with an asymmetric key (the default, RS256)
 
 ---
 
 ## **Installation**
-
-Install the library using pip:
 
 ```bash
 pip install fastapi-keycloak-auth
@@ -35,128 +41,220 @@ pip install fastapi-keycloak-auth
 
 ---
 
-## **Usage Guide**
+## **Usage**
 
-### **1. Initialize KeycloakAuth**
+### **1. Create a `KeycloakAuth` instance**
 
-Start by initializing the `KeycloakAuth` instance with your Keycloak server configuration.
-There are two ways that you can use to initialize the `KeycloakAuth` instance:
-
-1. Providing keycloak configurations as arguments in the initializer
-
-      ```python
-      from keycloak_auth.keycloak_auth import KeycloakAuth
-      
-      auth = KeycloakAuth(
-      server_url=KEYCLOAK_URL,
-      client_id=KEYCLOAK_CLIENT_ID,
-      realm_name=KEYCLOAK_REALM_NAME,
-      client_secret_key=KEYCLOAK_CLIENT_SECRET,
-      use_resource_access=True
-      )
-      ```
-   Replace `KEYCLOAK_URL`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_REALM_NAME`, and `KEYCLOAK_CLIENT_SECRET` with your Keycloak instance details.
-
-    * `server_url`: The URL of your Keycloak server. Ex: `http://localhost:8080/auth/`
-    * `client_id`: The client ID of your Keycloak client.
-    * `realm_name`: The name of your Keycloak realm.
-    * `client_secret_key`: The client secret of your Keycloak client.
-    * `use_resource_access`: Set to `True` if you want to use client roles in RBAC instead of realm roles (Default is set to `False`).
-
-
-2. Setting up Keycloak configurations as environmental variables (This method is recommended when this application is running in a containerized environment)
-
-    ```python
-    from keycloak_auth.keycloak_auth import KeycloakAuth
-    import os
-    
-    os.environ['KEYCLOAK_URL'] = KEYCLOAK_URL
-    os.environ['KEYCLOAK_CLIENT_ID'] = KEYCLOAK_CLIENT_ID
-    os.environ['KEYCLOAK_REALM_NAME'] = KEYCLOAK_REALM_NAME
-    os.environ['KEYCLOAK_CLIENT_SECRET'] = KEYCLOAK_CLIENT_SECRET
-    
-    auth = KeycloakAuth()
-    ```
-   Replace `KEYCLOAK_URL`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_REALM_NAME`, and `KEYCLOAK_CLIENT_SECRET` with your Keycloak instance details.
-
-    * `KEYCLOAK_URL`: The URL of your Keycloak server. Ex: `http://localhost:8080/auth/`
-    * `KEYCLOAK_CLIENT_ID`: The client ID of your Keycloak client.
-    * `KEYCLOAK_REALM_NAME`: The name of your Keycloak realm.
-    * `KEYCLOAK_CLIENT_SECRET`: The client secret of your Keycloak client.
-
----
-
-### **2. Protect Routes with Roles**
-
-Use the `RolesAllowed` decorator to protect your FastAPI routes based on roles defined in Keycloak.
-You can pass a list of roles that are allowed to access the route.
-
-***Important Note:*** make sure to add `authorization: str | None = Header(default=None)` as a parameter in the route function to receive the JWT token.
-Otherwise, the library will not be able to decode and validate the token.
+Pass the Keycloak settings as arguments:
 
 ```python
-from fastapi import FastAPI, Header
-from keycloak_auth.keycloak_auth import KeycloakAuth
+from keycloak_auth import KeycloakAuth
+
+auth = KeycloakAuth(
+    server_url="https://keycloak.example.com/",  # with /auth/ on Keycloak 16 and older
+    client_id="my-api",
+    realm_name="my-realm",
+    client_secret_key="...",  # only needed for get_client_token()
+    use_resource_access=True,  # client roles; False (the default) for realm roles
+)
+```
+
+or set them as environment variables (handy in containers). They are read when the instance is created:
+
+```bash
+export KEYCLOAK_URL=https://keycloak.example.com/
+export KEYCLOAK_CLIENT_ID=my-api
+export KEYCLOAK_REALM_NAME=my-realm
+export KEYCLOAK_CLIENT_SECRET=...
+```
+
+```python
+auth = KeycloakAuth()  # or KeycloakAuth.get_instance()
+```
+
+`from keycloak_auth.keycloak_auth import KeycloakAuth` (the 1.x import path) works too.
+
+### **2. Protect routes**
+
+#### Dependency style (recommended)
+
+```python
+from fastapi import Depends, FastAPI
+
+from keycloak_auth import Claims
 
 app = FastAPI()
 
-auth: KeycloakAuth = KeycloakAuth(
-    server_url=KEYCLOAK_URL,
-    client_id=KEYCLOAK_CLIENT_ID,
-    realm_name=KEYCLOAK_REALM_NAME,
-    client_secret_key=KEYCLOAK_CLIENT_SECRET,
-    use_resource_access=True
-)
+
+@app.get("/me")
+async def me(claims: Claims = Depends(auth.authenticated)):  # any valid token
+    return {"user": claims["preferred_username"]}
 
 
-@app.get('/admin')
-@auth.RolesAllowed(['admin'])
-async def admin_route(authorization: str | None = Header(default=None)):
-    return {'message': 'Hello Admin'}
+@app.get("/admin")
+async def admin(claims: Claims = Depends(auth.require_roles(["admin"]))):
+    return {"message": "Hello Admin"}
 
 
-@app.get('/user')
-@auth.RolesAllowed(['admin', 'user'])
-async def user_route(authorization: str | None = Header(default=None)):
-    return {'message': 'Hello User'}
+@app.get("/reports", dependencies=[Depends(auth.require_roles(["reports", "auditor"], match="all"))])
+def reports():  # plain def routes are fine
+    return []
 ```
 
-[See Full Code Example](https://github.com/SahasPunchihewa/fastapi-keycloak-rbac-poc)
+The dependencies return the verified token claims, and add the Bearer scheme to the OpenAPI document (the
+"Authorize" button in Swagger UI). They can also protect a whole router: `APIRouter(dependencies=[...])`.
+
+#### Decorator style (1.x)
+
+```python
+@app.get("/user")
+@auth.RolesAllowed(["admin", "user"])  # any of these roles
+async def user_route():
+    return {"message": "Hello User"}
+
+
+@app.get("/audit")
+@auth.RolesAllowed(["reports", "auditor"], match="all")  # all of these roles
+def audit_route():
+    return []
+```
+
+Routes no longer need the `authorization: str | None = Header(default=None)` parameter that 1.x required. Routes
+that still declare it keep working, and now receive the header value.
+
+### **3. Read the caller in a handler**
+
+```python
+@app.get("/whoami")
+@auth.RolesAllowed(["user"])
+async def whoami():
+    return {
+        "sub": auth.current_claims["sub"],      # verified claims of this request
+        "roles": sorted(auth.current_roles),    # roles from the configured role source
+        "token": auth.current_token,            # the raw bearer token
+    }
+```
+
+These are per request (context variables), so concurrent requests never see each other's values. Outside an
+authenticated request they are `None` (`current_roles` is empty). `auth.roles_from(claims)` gives the roles of any
+claims dict.
+
+`auth.get_user_info()` calls Keycloak's userinfo endpoint with the current token and `auth.get_client_token()` gets
+a client-credentials token for this client. Both are blocking HTTP calls: from an `async def` route, run them with
+`await fastapi.concurrency.run_in_threadpool(auth.get_user_info)`.
+
+`await auth.verify_token(token)` verifies a token outside a route (for example in a WebSocket handler); it returns
+the claims or raises `InvalidTokenError` / `KeycloakUnavailableError`.
 
 ---
 
-### **3. Additional Features**
+## **Configuration**
 
-1. You can also use the `KeycloakAuth` instance to decode and validate JWT tokens manually.
+| Argument | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `server_url` | `KEYCLOAK_URL` | | Keycloak base URL, e.g. `https://keycloak.example.com/` (`.../auth/` on Keycloak 16 and older). |
+| `client_id` | `KEYCLOAK_CLIENT_ID` | | The client this API belongs to. |
+| `realm_name` | `KEYCLOAK_REALM_NAME` | | The realm. |
+| `client_secret_key` | `KEYCLOAK_CLIENT_SECRET` | | Client secret, for `get_client_token()`. |
+| `use_resource_access` | | `False` | 1.x switch: `True` reads client roles, `False` realm roles. |
+| `role_source` | | from `use_resource_access` | `"realm"` (`realm_access.roles`), `"client"` (`resource_access[role_client_id].roles`) or `"both"`. |
+| `role_client_id` | | `client_id` | Client whose roles count, when reading client roles. |
+| `issuer` | | `<server_url>/realms/<realm_name>` | Expected `iss`. Set it when tokens are issued under another URL than `server_url` (e.g. a public hostname). |
+| `verify_issuer` | | `True` | `False` skips the issuer check. |
+| `audience` | | `None` | Expected `aud` (a string or a list, any match). Not checked when `None`. |
+| `token_type` | | `"Bearer"` | Expected `typ` claim (rejects ID and refresh tokens). `None` skips the check. |
+| `algorithms` | | RS, PS, ES 256/384/512 and EdDSA | Accepted signature algorithms. |
+| `leeway` | | `0` | Clock-skew allowance in seconds for `exp` and `nbf`. |
+| `key_cache_ttl` | | `600` | Seconds the realm signing keys are cached. |
+| `timeout` | | `10` | Seconds for HTTP calls to Keycloak. |
+| `keycloak_client` | | built from the settings | Your own configured `KeycloakOpenID` (custom TLS, proxies, ...). |
+| `unauthorized_detail` | | `"Not authenticated"` | `detail` of 401 responses (any JSON value). |
+| `forbidden_detail` | | `"Forbidden"` | `detail` of 403 responses. |
+| `unavailable_detail` | | `"Authentication service unavailable"` | `detail` of 503 responses. |
+| `singleton` | | `True` | See below. |
 
-    ```python
-    from keycloak_auth.keycloak_auth import KeycloakAuth
+Empty or omitted connection settings fall back to the environment variables. Everything after
+`use_resource_access` is keyword-only.
 
-    auth = KeycloakAuth()
-   
-    token = auth.current_token
-    ```
+### Singleton or independent instances
 
-2. You can use the `KeycloakAuth` instance to get the current user's profile.
+As in 1.x, `KeycloakAuth` is a singleton by default: every `KeycloakAuth(...)` call (and `KeycloakAuth.get_instance()`)
+returns the same object, configured by the first call; later arguments are ignored. For several realms or clients
+in one app, create independent instances:
 
-    ```python
-    from keycloak_auth.keycloak_auth import KeycloakAuth
-
-    auth = KeycloakAuth()
-   
-    user = auth.get_user_info()
-    ```
+```python
+internal = KeycloakAuth(server_url=..., client_id="internal-api", realm_name="staff", singleton=False)
+partners = KeycloakAuth(server_url=..., client_id="partner-api", realm_name="partners", singleton=False)
+```
 
 ---
 
-### **4. Custom Error Handling**
+## **Responses**
 
-The library automatically raises HTTPException for errors such as:
+| Status | When | Body (default) | `WWW-Authenticate` |
+| --- | --- | --- | --- |
+| 401 | No `Authorization` header, or not the `Bearer` scheme | `{"detail": "Not authenticated"}` | `Bearer` |
+| 401 | Malformed token, bad signature, unknown signing key, expired, not yet valid, wrong issuer, wrong audience, not an access token | `{"detail": "Not authenticated"}` | `Bearer error="invalid_token"` |
+| 403 | Valid token without an allowed role (including no `resource_access`, no entry for the client, no `realm_access`) | `{"detail": "Forbidden"}` | `Bearer error="insufficient_scope"` |
+| 503 | Keycloak cannot be reached to get the signing keys (and none are cached for the token) | `{"detail": "Authentication service unavailable"}` | |
 
-* `401 Unauthorized`: When the token is missing or expired.
-* `403 Forbidden`: When the user does not have sufficient permissions.
-* For advanced scenarios, you can implement additional error handling logic in your application.
+Authentication runs before FastAPI validates the request and before the route's other dependencies. The reason a
+token was rejected is logged at debug level on the `keycloak_auth` logger, without token contents.
+
+### Signing keys
+
+Tokens are verified locally against the realm's JSON Web Key Set (`/realms/<realm>/protocol/openid-connect/certs`).
+The keys are cached for `key_cache_ttl` seconds and fetched in a worker thread, one fetch at a time. A token signed
+with a key id that is not cached triggers one immediate refetch, so key rotation needs no restart; fetches are at
+least 10 seconds apart, so tokens with made-up key ids cannot flood Keycloak. If a refresh fails, the cached keys
+keep working; with no usable keys the response is 503.
+
+---
+
+## **Testing your app**
+
+Override the authentication dependency to fake the caller; role checks still apply to the claims you return:
+
+```python
+app.dependency_overrides[auth.authenticated] = lambda: {
+    "sub": "test-user",
+    "resource_access": {"my-api": {"roles": ["admin"]}},
+}
+```
+
+(`auth.current_claims` is not set when the dependency is overridden.) Tests written for 1.x that replace
+`auth.keycloak_client.decode_token` with a fake keep working: when it is replaced, it is used to decode tokens.
+
+---
+
+## **Migrating from 1.x**
+
+Most apps upgrade without code changes. Check these:
+
+1. **Status codes and bodies.** Invalid tokens are now 401 (not 500), valid tokens without the role 403 (not 500), and
+   Keycloak outages 503. Bodies are generic; clients that matched on the 1.x messages ("Authorization token
+   expired", ...) should use the status code.
+2. **Issuer.** Tokens must be issued by `<server_url>/realms/<realm_name>`. If your API reaches Keycloak at a
+   different URL than the one in the tokens' `iss`, pass `issuer=` (or `verify_issuer=False`).
+3. **Realm roles.** `use_resource_access=False` now reads `realm_access.roles` (1.x looked in a place that never
+   exists, so realm roles never matched).
+4. **Leeway.** No clock-skew allowance by default (1.x allowed 60 seconds); pass `leeway=60` to keep it.
+5. **ID tokens** are rejected; send access tokens (or pass `token_type=None`).
+6. **python-jose** is no longer installed by this library; drop it from your requirements unless you use it.
+7. **Python 3.11+.**
+8. **Clean-ups you can now make:**
+   - Drop the `authorization: str | None = Header(default=None)` parameters that only existed for `RolesAllowed`.
+   - Plain `def` routes can be decorated directly; wrappers that ran sync handlers in the threadpool are not needed.
+   - Replace code that decoded the token again to read claims (`auth.keycloak_client.decode_token(...)`) with
+     `auth.current_claims` / `auth.current_roles`, or with `claims: Claims = Depends(auth.require_roles([...]))`.
+     Re-decoding through python-keycloak fetches the realm key over HTTP on every call.
+   - Remove caching or patching of `keycloak_client.public_key`: this library caches the keys itself and does not
+     call `public_key()`.
+
+See the [changelog](https://github.com/SahasPunchihewa/fastapi-keycloak-auth/blob/main/CHANGELOG.md) for the full list.
+
+---
 
 ## **License**
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](https://github.com/SahasPunchihewa/fastapi-keycloak-auth/blob/main/LICENSE) file for details.
